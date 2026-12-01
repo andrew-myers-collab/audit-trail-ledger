@@ -1,5 +1,7 @@
 # audit-trail-ledger
 
+[![ci](https://github.com/andrew-myers-collab/audit-trail-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/andrew-myers-collab/audit-trail-ledger/actions/workflows/ci.yml)
+
 [![ci](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 
 ## Problem
@@ -40,16 +42,29 @@ Exit codes: 0 = OK or verified (warnings allowed), 1 = `verify` found an error, 
 
 ## Sample output
 
-Pending CI. The first green run uploads `ci-out/demo-output.txt` in the `samples` artifact; that text goes here. The expected shape is:
+Real output of the demo from the GitHub Actions workflow (Linux job, artifact `samples`, file `ci-out/demo-output.txt`). In that run, 44 tests passed (28 unit, 16 command line) on Linux and Windows, and clippy was clean.
 
 ```
 good.jsonl            OK        8 entries, 3 signatures, head 8:fbb5...
 edited.jsonl          TAMPERED  LED004 seq 3: hash does not match content
 deleted_line.jsonl    TAMPERED  LED002 seq 5: seq 5 found where seq 4 was expected
-...
+                                LED003 seq 5: prev does not equal the hash of the line before
+rechained.jsonl       TAMPERED  LED006 seq 1: mac does not match (key required)
+moved_signature.jsonl TAMPERED  LED006 seq 2: mac does not match (key required)
+                                LED007 seq 2: signs_hash differs from the hash of seq 3
+backdated.jsonl       TAMPERED  LED005 seq 5: ts 2026-12-01T08:45:00Z is earlier than the previous ts 2026-12-01T09:00:00Z
+no_reason.jsonl       TAMPERED  LED010 seq 4: modify of DEMO-BATCH-1001 without a reason
+truncated.jsonl       TAMPERED  LED001 seq 8: line 8: unterminated string
+                                LED012 seq 5: last change of DEMO-BATCH-1002 has no signature after it (warning)
+
 history of DEMO-BATCH-1001:
   seq 1 2026-12-01T08:00:00Z create by u.demo1: qty=500 status=open
   seq 2 SIGNED by Pat Example (u.demo2) at 2026-12-01T08:05:00Z - meaning: approval
+  seq 4 2026-12-01T09:00:00Z modify by u.demo1: qty=480 (reason: count corrected after scrap)
+  seq 6 2026-12-01T09:20:00Z modify by u.demo1: status=released (reason: inspection passed)
+  seq 7 SIGNED by Pat Example (u.demo2) at 2026-12-01T10:00:00Z - meaning: approval
+
+demo: every file gave exactly its expected rule IDs
 ```
 
 ## Entry format
