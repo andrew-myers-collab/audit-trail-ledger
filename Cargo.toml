@@ -1,0 +1,16 @@
+[package]
+name = "audit-trail-ledger"
+version = "0.1.0"
+edition = "2021"
+description = "Append-only, hash-chained audit trail with signature entries (standard library only)"
+license = "MIT"
+
+[[bin]]
+name = "ledger"
+path = "src/main.rs"
+
+[dependencies]
+
+# The password hash runs SHA-256 100,000 times; optimize test builds so tests stay fast.
+[profile.dev]
+opt-level = 2

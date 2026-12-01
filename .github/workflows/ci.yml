@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # GitHub-hosted runners ship with rustup; make sure stable is current.
+      - name: Set up Rust
+        run: rustup update stable && rustup default stable
+      - name: Build
+        run: cargo build --verbose
+      - name: Test
+        run: cargo test --verbose
+      - name: Clippy
+        if: runner.os == 'Linux'
+        run: rustup component add clippy && cargo clippy -- -D warnings
+      - name: Run demo
+        run: cargo run --quiet -- demo demo-out
+      # Linux only: write sample outputs (synthetic data) and upload them as the "samples" artifact.
+      - name: Write sample outputs
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p ci-out
+          cargo run --quiet -- demo ci-out > ci-out/demo-output.txt
+          cat ci-out/demo-output.txt
+          # edited.jsonl is tampered on purpose, so exit code 1 is expected.
+          set +e
+          LEDGER_KEY=demo-key-not-secret cargo run --quiet -- verify --format json ci-out/edited.jsonl > ci-out/verify-edited.json
+          code=$?
+          set -e
+          cat ci-out/verify-edited.json
+          test "$code" -eq 1
+      - name: Upload sample outputs
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: samples
+          path: ci-out/

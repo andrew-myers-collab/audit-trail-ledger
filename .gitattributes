@@ -1,0 +1,4 @@
+# Keep LF line endings everywhere. The sample ledger is hashed byte for byte,
+# so a CRLF checkout on Windows would break it.
+* text=auto eol=lf
+samples/* -text
