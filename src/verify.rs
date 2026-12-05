@@ -42,6 +42,16 @@ fn warn(f: &mut Vec<Finding>, rule: &'static str, seq: u64, msg: String) {
     f.push(Finding { rule, error: false, seq, msg });
 }
 
+// LED011 for one anchor N:HEX; `found` is the first entry with seq N, if any.
+pub fn anchor_check(found: Option<&Entry>, n: u64, h: &str) -> Option<Finding> {
+    let msg = match found {
+        None => format!("anchor seq {n} is missing"),
+        Some(t) if t.hash != h => format!("hash of seq {n} differs from the anchor"),
+        _ => return None,
+    };
+    Some(Finding { rule: "LED011", error: true, seq: n, msg })
+}
+
 pub fn verify(text: &str, key: Option<&[u8]>, users: Option<&[User]>, anchor: Option<(u64, &str)>) -> Report {
     let mut f: Vec<Finding> = Vec::new();
     let mut lines: Vec<&str> = text.split('\n').collect();
@@ -161,11 +171,7 @@ pub fn verify(text: &str, key: Option<&[u8]>, users: Option<&[User]>, anchor: Op
     }
 
     if let Some((n, h)) = anchor {
-        match by_seq.get(&n) {
-            None => err(&mut f, "LED011", n, format!("anchor seq {n} is missing")),
-            Some(t) if t.hash != h => err(&mut f, "LED011", n, format!("hash of seq {n} differs from the anchor")),
-            _ => {}
-        }
+        f.extend(anchor_check(by_seq.get(&n).copied(), n, h));
     }
     for (rec, seq) in &last_change {
         if !signed.contains(seq) {

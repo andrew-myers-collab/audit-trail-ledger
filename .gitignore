@@ -3,3 +3,6 @@
 /ci-out
 *.swp
 .DS_Store
+/demo-ext
+/ci-ext
+*.jsonl.lock

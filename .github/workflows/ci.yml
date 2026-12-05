@@ -29,6 +29,8 @@ jobs:
         run: rustup component add clippy && cargo clippy -- -D warnings
       - name: Run demo
         run: cargo run --quiet -- demo demo-out
+      - name: Run extended demo
+        run: cargo run --quiet -- demo demo-ext --extended
       # Linux only: write sample outputs (synthetic data) and upload them as the "samples" artifact.
       - name: Write sample outputs
         if: runner.os == 'Linux'
@@ -37,6 +39,8 @@ jobs:
           mkdir -p ci-out
           cargo run --quiet -- demo ci-out > ci-out/demo-output.txt
           cat ci-out/demo-output.txt
+          cargo run --quiet -- demo ci-ext --extended > ci-out/demo-extended-output.txt
+          cat ci-out/demo-extended-output.txt
           # edited.jsonl is tampered on purpose, so exit code 1 is expected.
           set +e
           LEDGER_KEY=demo-key-not-secret cargo run --quiet -- verify --format json ci-out/edited.jsonl > ci-out/verify-edited.json
