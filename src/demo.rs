@@ -1,6 +1,7 @@
 // Scripted demo: build a good ledger, write tampered copies, and verify each one.
 use crate::entry::{self, Entry, ZERO};
-use crate::{append_checked, load_users, show, sign, user_add, verify};
+use crate::verify::Finding;
+use crate::{anchor, anchor_write, append_checked, future, load_users, lock, show, sign, user_add, user_add_with, verify};
 use std::fs;
 use std::path::Path;
 
@@ -129,4 +130,73 @@ pub fn run(dir: &str) -> Result<u8, String> {
     out.push_str(&format!("\ndemo: {verdict}\n"));
     print!("{out}");
     Ok(if all_ok { 0 } else { 1 })
+}
+
+fn read_text(p: &str) -> Result<String, String> {
+    fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}"))
+}
+
+fn copy(from: &str, to: &str) -> Result<(), String> {
+    fs::copy(from, to).map(|_| ()).map_err(|e| format!("cannot copy {from}: {e}"))
+}
+
+// The base demo, then one line for each Round 1 feature: anchor log, future ts, PBKDF2, write lock.
+pub fn run_extended(dir: &str) -> Result<u8, String> {
+    let base = run(dir)?;
+    let path = |name: &str| Path::new(dir).join(name).to_string_lossy().into_owned();
+    let (good, anchors, ext, users_ext) = (path("good.jsonl"), path("anchors.jsonl"), path("extended.jsonl"), path("users-ext.json"));
+    let ext_lock = lock::lock_path(&ext);
+    let _ = (fs::remove_file(&anchors), fs::remove_file(&ext_lock));
+    let key = Some(KEY);
+    let mut out = String::from("\nextended demo:\n");
+    let mut all_ok = true;
+    let mut line = |name: &str, status: &str, msg: String, ok: bool| {
+        out.push_str(&format!("{name:<22}{status:<10}{msg}\n"));
+        if !ok {
+            out.push_str(&format!("{:32}UNEXPECTED\n", ""));
+        }
+        all_ok &= ok;
+    };
+
+    // Anchor log: store the head of good.jsonl, then check the fully rewritten copy without the key.
+    let x = anchor_write(&good, &anchors, "2026-12-01T10:10:00Z", key)?;
+    let head = format!("{}:{}...", x.head_seq, x.head_hash.get(..4).unwrap_or(""));
+    line("anchors.jsonl", "ANCHORED", format!("{} head {head} as anchor seq {}", x.ledger, x.seq), x.seq == 1);
+    let mut rep = verify::verify(&read_text(&path("rechained.jsonl"))?, None, None, None);
+    anchor::apply(&mut rep, &read_text(&anchors)?, None, "good.jsonl");
+    let errs: Vec<&Finding> = rep.findings.iter().filter(|f| f.error).collect();
+    let ok = errs.len() == 1 && errs[0].rule == "LED011";
+    let msg = errs.first().map(|f| format!("{} seq {}: {} (no key, anchor log only)", f.rule, f.seq, f.msg)).unwrap_or_default();
+    line("rechained.jsonl", "TAMPERED", msg, ok);
+
+    // Future timestamps: with "now" at 09:30, the entries at 10:00 and 10:05 are later than now plus 300 s.
+    let users = load_users(&path("users.json"))?;
+    let mut rep = verify::verify(&read_text(&good)?, key, Some(users.as_slice()), None);
+    future::check(&mut rep, future::epoch_of("2026-12-01T09:30:00Z").unwrap_or(0), 300);
+    let ok = rep.findings.len() == 2 && rep.findings.iter().all(|f| f.rule == "LED015");
+    let msg = rep.findings.first().map(|f| format!("{} seq {}: {} (warning)", f.rule, f.seq, f.msg)).unwrap_or_default();
+    line("good.jsonl", "WARNING", msg, ok);
+
+    // PBKDF2: add a third user to a copy of the users file and sign a copy of the ledger.
+    copy(&path("users.json"), &users_ext)?;
+    copy(&good, &ext)?;
+    user_add_with(&users_ext, "u.demo3", "Lee Demo", "demo-only-3", Some(1000))?;
+    let users = load_users(&users_ext)?;
+    let sig = |pw: &str| sign(&ext, &users, pw, entry::signature("2026-12-01T10:15:00Z", 3, "u.demo3", "review"), key);
+    let refused = sig("not-the-password").is_err_and(|m| m.contains("wrong password"));
+    let e = sig("demo-only-3")?;
+    let msg = format!("u.demo3 signed seq 3 as seq {} with a PBKDF2-SHA256 hash (1000 iterations); a wrong password is refused", e.seq);
+    line("users-ext.json", "SIGNED", msg, refused && e.seq == 9);
+
+    // Write lock: a lock file from another writer makes the write stop with LED013.
+    fs::write(&ext_lock, "demo writer at 2026-12-01T10:20:00Z\n").map_err(|e| format!("cannot write {ext_lock}: {e}"))?;
+    let held = lock::take(&ext, 0).err().unwrap_or_default();
+    let _ = fs::remove_file(&ext_lock);
+    let ok = held.contains("LED013");
+    line("extended.jsonl", "LOCKED", held.trim_start_matches("refused: ").to_string(), ok);
+
+    let verdict = if all_ok { "every check gave its expected result" } else { "MISMATCH, see the UNEXPECTED lines" };
+    out.push_str(&format!("\nextended: {verdict}\n"));
+    print!("{out}");
+    Ok(if all_ok && base == 0 { 0 } else { 1 })
 }

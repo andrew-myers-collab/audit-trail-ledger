@@ -77,6 +77,19 @@ pub fn password_hash(salt: &[u8], password: &str) -> [u8; 32] {
     d
 }
 
+// PBKDF2 (RFC 8018 section 5.2) with HMAC-SHA256 as the PRF. One block gives the 32-byte output.
+pub fn pbkdf2_sha256(password: &[u8], salt: &[u8], iter: u32) -> [u8; 32] {
+    let mut u = hmac_sha256(password, &[salt, &1u32.to_be_bytes()[..]].concat());
+    let mut t = u;
+    for _ in 1..iter {
+        u = hmac_sha256(password, &u);
+        for (x, y) in t.iter_mut().zip(u.iter()) {
+            *x ^= y;
+        }
+    }
+    t
+}
+
 // Compare without an early exit, so the time does not depend on where bytes differ.
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
@@ -168,5 +181,23 @@ mod tests {
         assert!(ct_eq(b"", b""));
         assert_eq!(unhex("00ff10"), Some(vec![0, 255, 16]));
         assert_eq!(unhex("0g"), None);
+    }
+}
+
+#[cfg(test)]
+mod pbkdf2_tests {
+    use super::*;
+
+    // RFC 7914 section 11 gives 64-byte outputs; one block is the first 32 bytes.
+    #[test]
+    fn pbkdf2_rfc7914_c1() {
+        let dk = pbkdf2_sha256(b"passwd", b"salt", 1);
+        assert_eq!(hex(&dk), "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc");
+    }
+
+    #[test]
+    fn pbkdf2_rfc7914_c80000() {
+        let dk = pbkdf2_sha256(b"Password", b"NaCl", 80_000);
+        assert_eq!(hex(&dk), "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56");
     }
 }
